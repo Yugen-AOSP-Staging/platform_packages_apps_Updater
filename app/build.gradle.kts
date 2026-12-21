@@ -5,15 +5,12 @@
 
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.lineageos.generatebp.GenerateBpPluginExtension
-import org.lineageos.generatebp.models.Module
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.androidx.room)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.lineageos.generatebp)
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -27,7 +24,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.lineageos.updater"
+        applicationId = "com.yugen.updater"
         minSdk = 34
         targetSdk = 34
         versionCode = 1
@@ -82,7 +79,7 @@ android {
             }
         }
     }
-    namespace = "org.lineageos.updater"
+    namespace = "com.yugen.updater"
 }
 
 room {
@@ -115,20 +112,3 @@ dependencies {
     annotationProcessor(libs.androidx.room.compiler)
 }
 
-configure<GenerateBpPluginExtension> {
-    targetSdk.set(android.defaultConfig.targetSdk!!)
-    minSdk.set(android.defaultConfig.minSdk!!)
-    versionCode.set(android.defaultConfig.versionCode!!)
-    versionName.set(android.defaultConfig.versionName!!)
-    availableInAOSP.set { module: Module ->
-        when {
-            module.group.startsWith("androidx") -> true
-            module.group.startsWith("org.jetbrains") -> true
-            module.group == "com.google.android.material" -> true
-            module.group == "com.google.errorprone" -> true
-            module.group == "com.google.guava" -> true
-            module.group == "junit" -> true
-            else -> false
-        }
-    }
-}

@@ -3,11 +3,11 @@
 
 version = 1
 SPDX-PackageName = "Updater"
-SPDX-PackageSupplier = "The LineageOS Project"
-SPDX-PackageDownloadLocation = "https://github.com/LineageOS/android_packages_apps_Updater"
+SPDX-PackageSupplier = "YugenProject"
+SPDX-PackageDownloadLocation = "https://github.com/Yugen-AOSP-Staging/platform_packages_apps_Updater"
 
 [[annotations]]
-path = [".gitignore", "app/.gitignore", "keystore.properties.sample", "app/src/main/res/raw/sysupdater_error.json", "app/src/main/res/raw/sysupdater_progress.json", "schemas/org.lineageos.updater.data.source.local.UpdatesDatabase/**"]
+path = [".gitignore", "app/.gitignore", "keystore.properties.sample", "app/src/main/res/raw/sysupdater_error.json", "app/src/main/res/raw/sysupdater_progress.json", "app/schemas/com.yugen.updater.data.source.local.UpdatesDatabase/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "The LineageOS Project"
 SPDX-License-Identifier = "Apache-2.0"
@@ -16,4 +16,10 @@ SPDX-License-Identifier = "Apache-2.0"
 path = "gradle/wrapper/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2007-2023 Gradle, Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["app/src/main/res/drawable-nodpi/yugen_logo.png", "app/src/main/res/drawable-nodpi/ic_launcher_foreground.png"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "YugenProject"
 SPDX-License-Identifier = "Apache-2.0"
