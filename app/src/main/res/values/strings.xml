@@ -116,6 +116,9 @@
     <string name="header_build_version" translatable="false">YugenProject <xliff:g id="version" example="23.2">%1$s</xliff:g></string>
     <string name="build_date">Build date</string>
     <string name="security_update">Security update</string>
+    <string name="device_codename">Device</string>
+    <string name="build_type">Build type</string>
+    <string name="build_number">Build number</string>
     <string name="show_changelog">Recent changes</string>
     <string name="report_issues">Report issues</string>
     <string name="report_issue_url" translatable="false">https://yugenproject.org/how-to/bugreport/</string>

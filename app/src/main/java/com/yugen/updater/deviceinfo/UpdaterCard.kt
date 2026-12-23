@@ -5,50 +5,73 @@
 
 package com.yugen.updater.deviceinfo
 
-import android.graphics.RuntimeShader
+import android.app.WallpaperManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.layer.CompositingStrategy
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.zIndex
 import com.android.settingslib.spa.debug.UiModePreviews
 import com.android.settingslib.spa.framework.theme.SettingsDimension
 import com.android.settingslib.spa.framework.theme.SettingsShape.CornerExtraLarge1
 import com.android.settingslib.spa.framework.theme.SettingsSpace
 import com.android.settingslib.spa.framework.theme.SettingsTheme
 import com.yugen.updater.R
-import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Keep the logo prominent alongside the version string.
 private const val MARK_X_HEIGHT_RATIO = 1.25f
@@ -59,138 +82,7 @@ private const val MARK_WIDTH_MULTIPLIER = 0.409f
 // Brand guide: "higher numbers' lower edges". Scale the gap from the mark, not a fixed dp.
 private const val VERSION_MARK_SPACING_RATIO = 0.10f
 
-// Pattern: preferred circle radius before snapping the pattern to the card height.
-private const val PATTERN_BASE_RADIUS_DP = 25
-
-// Pattern: keep each tile proportional to the circle radius on every screen size.
-private const val PATTERN_TILE_RADIUS_RATIO = 6f
-
-private const val PATTERN_SHADER_SRC =
-    """ uniform float iTileSize;
-    uniform float iRadius;
-    uniform float2 iResolution;
-    layout(color) uniform half4 iPatternColor;
-    layout(color) uniform half4 iSheenColor;
-
-    float circleAlpha(float2 point, float2 center, float radius) {
-        return smoothstep(radius + 1.0, radius - 1.0, length(point - center));
-    }
-
-    float bottomSemiAlpha(float2 point, float2 center, float radius) {
-        return circleAlpha(point, center, radius) * step(center.y, point.y);
-    }
-
-    float rightSemiAlpha(float2 point, float2 center, float radius) {
-        return circleAlpha(point, center, radius) * step(center.x, point.x);
-    }
-
-    half4 main(float2 fragCoord) {
-        float tileSize = iTileSize;
-        float radius = iRadius;
-        float2 local = mod(fragCoord, tileSize);
-        float hit = 0.0;
-
-        /* Accumulate coverage from this tile and its 8 neighbours. */
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                float2 point = local - float2(float(dx), float(dy)) * tileSize;
-
-                /* Full circles. */
-                hit = max(hit, circleAlpha(point, float2(tileSize / 3.0, 0.0), radius));
-                hit = max(
-                    hit,
-                    circleAlpha(point, float2(tileSize * 2.0 / 3.0, tileSize / 3.0), radius)
-                );
-                hit = max(hit, circleAlpha(point, float2(0.0, tileSize * 2.0 / 3.0), radius));
-
-                /* Bottom semicircles. */
-                hit = max(
-                    hit,
-                    bottomSemiAlpha(
-                        point,
-                        float2(tileSize / 3.0, tileSize * 2.0 / 3.0),
-                        radius
-                    )
-                );
-                hit = max(hit, bottomSemiAlpha(point, float2(tileSize * 2.0 / 3.0, 0.0), radius));
-                hit = max(
-                    hit,
-                    bottomSemiAlpha(point, float2(0.0, tileSize / 3.0), radius)
-                );
-                hit = max(
-                    hit,
-                    bottomSemiAlpha(point, float2(tileSize / 2.0, tileSize / 2.0), radius)
-                );
-                hit = max(
-                    hit,
-                    bottomSemiAlpha(
-                        point,
-                        float2(tileSize * 5.0 / 6.0, tileSize * 5.0 / 6.0),
-                        radius
-                    )
-                );
-                hit = max(
-                    hit,
-                    bottomSemiAlpha(point, float2(tileSize / 6.0, tileSize / 6.0), radius)
-                );
-
-                /* Right semicircles. */
-                hit = max(
-                    hit,
-                    rightSemiAlpha(point, float2(tileSize / 2.0, tileSize * 5.0 / 6.0), radius)
-                );
-                hit = max(
-                    hit,
-                    rightSemiAlpha(point, float2(tileSize * 5.0 / 6.0, tileSize / 6.0), radius)
-                );
-                hit = max(
-                    hit,
-                    rightSemiAlpha(point, float2(tileSize / 6.0, tileSize / 2.0), radius)
-                );
-                hit = max(
-                    hit,
-                    rightSemiAlpha(
-                        point,
-                        float2(tileSize * 2.0 / 3.0, tileSize * 2.0 / 3.0),
-                        radius
-                    )
-                );
-                hit = max(hit, rightSemiAlpha(point, float2(0.0, 0.0), radius));
-                hit = max(
-                    hit,
-                    rightSemiAlpha(point, float2(tileSize / 3.0, tileSize / 3.0), radius)
-                );
-            }
-        }
-
-        /* Layer 1 — tiled shapes at 10% opacity. */
-        float patternAlpha = 0.10 * hit * iPatternColor.a;
-        half4 pattern = half4(iPatternColor.rgb * patternAlpha, patternAlpha);
-
-        /*
-         * Layer 2 — linear sheen, clipped to the same pattern coverage.
-         * The extra 16% multiplier matches the exported design opacity.
-         */
-        float2 gradEnd = float2(iResolution.x * 1.0314, iResolution.y * 0.9208);
-        float2 dir = gradEnd;
-        float t = clamp(dot(fragCoord, dir) / dot(dir, dir), 0.0, 1.0);
-
-        float gradAlpha;
-        if (t <= 0.326923) {
-            gradAlpha = 0.16;
-        } else if (t <= 0.66) {
-            gradAlpha = mix(0.16, 1.0, (t - 0.326923) / (0.66 - 0.326923));
-        } else {
-            gradAlpha = mix(1.0, 0.08, (t - 0.66) / (1.0 - 0.66));
-        }
-
-        float sheenAlpha = gradAlpha * 0.16 * hit * iSheenColor.a;
-        half4 sheen = half4(iSheenColor.rgb * sheenAlpha, sheenAlpha);
-
-        /* Composite sheen over the base pattern. */
-        return sheen + pattern * (1.0 - sheen.a);
-    }
-"""
+private val CardHeight = 244.dp
 
 @Composable
 fun UpdaterCard(
@@ -203,11 +95,9 @@ fun UpdaterCard(
 ) {
     val brandColor = colorResource(R.color.brand_primary)
     val onBrandColor = colorResource(R.color.on_brand_surface)
-    val patternColor = colorResource(R.color.brand_pattern)
-    val sheenColor = colorResource(R.color.brand_sheen)
-
     val density = LocalDensity.current
     val displayLarge = MaterialTheme.typography.displayLarge
+    val wallpaper = rememberWallpaperBitmap()
 
     val versionStyle = remember(displayLarge) {
         /*
@@ -226,107 +116,285 @@ fun UpdaterCard(
     }
     val markWidth = markHeight * MARK_WIDTH_MULTIPLIER
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = Color.Transparent,
-            contentColor = onBrandColor,
-        ),
+    var isFlipped by rememberSaveable { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "updaterCardFlip",
+    )
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+    val flipThreshold = with(density) { 48.dp.toPx() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(CardHeight)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAccum = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragAccum += dragAmount
+                    },
+                    onDragEnd = {
+                        if (abs(dragAccum) > flipThreshold) {
+                            isFlipped = !isFlipped
+                        }
+                        dragAccum = 0f
+                    },
+                    onDragCancel = { dragAccum = 0f },
+                )
+            }
+            .clickable { isFlipped = !isFlipped },
     ) {
-        Box(
+        // Front face: blurred current wallpaper with the Yugen hero branding.
+        Card(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(brandColor)
-                .updaterHeaderPattern(
-                    patternColor = patternColor,
-                    sheenColor = sheenColor,
-                ),
+                .fillMaxSize()
+                .zIndex(if (isFlipped) 0f else 1f)
+                .graphicsLayer {
+                    rotationY = rotation
+                    cameraDistance = 16f * density.density
+                    alpha = if (rotation <= 90f) 1f else 0f
+                },
+            shape = shape,
+            colors = CardDefaults.cardColors(
+                containerColor = brandColor,
+                contentColor = onBrandColor,
+            ),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(SettingsDimension.paddingLarge),
-                ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                wallpaper?.let { bitmap ->
                     Image(
-                        painter = painterResource(R.drawable.yugen_logo),
-                        contentDescription = stringResource(R.string.brand_name),
+                        bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                        contentDescription = null,
                         modifier = Modifier
-                            .width(markWidth)
-                            .alignBy { it.measuredHeight },
-                        contentScale = ContentScale.FillWidth,
-                        // Brand guide: "Use white when on dark backgrounds".
-                        colorFilter = ColorFilter.tint(onBrandColor),
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.15f
+                                scaleY = 1.15f
+                            }
+                            .blur(28.dp),
+                        contentScale = ContentScale.Crop,
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    brandColor.copy(alpha = if (wallpaper != null) 0.48f else 1f),
+                                    brandColor.copy(alpha = if (wallpaper != null) 0.68f else 1f),
+                                )
+                            )
+                        )
+                )
 
-                    Spacer(modifier = Modifier.width(markWidth * VERSION_MARK_SPACING_RATIO))
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(SettingsDimension.paddingLarge),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.yugen_logo),
+                            contentDescription = stringResource(R.string.brand_name),
+                            modifier = Modifier
+                                .width(markWidth)
+                                .alignBy { it.measuredHeight },
+                            contentScale = ContentScale.FillWidth,
+                            // Brand guide: "Use white when on dark backgrounds".
+                            colorFilter = ColorFilter.tint(onBrandColor),
+                        )
 
+                        Spacer(modifier = Modifier.width(markWidth * VERSION_MARK_SPACING_RATIO))
+
+                        Text(
+                            text = buildVersion,
+                            style = versionStyle,
+                            modifier = Modifier.alignByBaseline(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = SettingsDimension.paddingLarge,
+                                vertical = SettingsDimension.paddingLarge,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(SettingsDimension.paddingLarge),
+                    ) {
+                        InfoColumn(
+                            label = stringResource(R.string.header_build_version, buildVersion),
+                            value = stringResource(R.string.header_android_version, androidVersion),
+                        )
+                        InfoColumn(
+                            label = stringResource(R.string.build_date),
+                            value = buildDate,
+                        )
+                        InfoColumn(
+                            label = stringResource(R.string.security_update),
+                            value = securityPatch,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Back face: expanded build and device details.
+        Card(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(if (isFlipped) 1f else 0f)
+                .graphicsLayer {
+                    rotationY = rotation + 180f
+                    cameraDistance = 16f * density.density
+                    alpha = if (rotation > 90f) 1f else 0f
+                },
+            shape = shape,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.brand_name),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(
                         text = buildVersion,
-                        style = versionStyle,
-                        modifier = Modifier.alignByBaseline(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                Spacer(modifier = Modifier.height(SettingsSpace.medium5))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = SettingsDimension.paddingLarge,
-                            vertical = SettingsDimension.paddingLarge,
-                        ),
-                    horizontalArrangement = Arrangement.spacedBy(SettingsDimension.paddingLarge),
-                ) {
-                    InfoColumn(
-                        label = stringResource(R.string.header_build_version, buildVersion),
-                        value = stringResource(R.string.header_android_version, androidVersion),
-                    )
-                    InfoColumn(
-                        label = stringResource(R.string.build_date),
-                        value = buildDate,
-                    )
-                    InfoColumn(
-                        label = stringResource(R.string.security_update),
-                        value = securityPatch,
-                    )
-                }
+                DetailRow(
+                    leftLabel = stringResource(R.string.header_android_version, androidVersion),
+                    leftValue = "SDK ${DeviceInfoUtils.sdkLevel}",
+                    rightLabel = stringResource(R.string.build_date),
+                    rightValue = buildDate,
+                )
+                DetailRow(
+                    leftLabel = stringResource(R.string.security_update),
+                    leftValue = securityPatch,
+                    rightLabel = stringResource(R.string.device_codename),
+                    rightValue = DeviceInfoUtils.device,
+                )
+                DetailRow(
+                    leftLabel = stringResource(R.string.build_type),
+                    leftValue = DeviceInfoUtils.releaseType.ifBlank { "-" },
+                    rightLabel = stringResource(R.string.build_number),
+                    rightValue = DeviceInfoUtils.buildVersionIncremental.ifBlank { "-" },
+                )
             }
         }
     }
 }
 
-private fun Modifier.updaterHeaderPattern(
-    patternColor: Color,
-    sheenColor: Color,
-): Modifier = drawWithCache {
-    /*
-     * Snap radius to height so each border lands at a circle start or center,
-     * avoiding random cropped arcs.
-     */
-    val baseRadiusPx = PATTERN_BASE_RADIUS_DP.dp.toPx()
-    val radiusSteps = max(1, (size.height / baseRadiusPx).roundToInt())
-    val radiusPx = size.height / radiusSteps
-    val tileSizePx = radiusPx * PATTERN_TILE_RADIUS_RATIO
-
-    val shader = RuntimeShader(PATTERN_SHADER_SRC).apply {
-        setFloatUniform("iTileSize", tileSizePx)
-        setFloatUniform("iRadius", radiusPx)
-        setFloatUniform("iResolution", size.width, size.height)
-        setColorUniform("iPatternColor", patternColor.toArgb())
-        setColorUniform("iSheenColor", sheenColor.toArgb())
+@Composable
+private fun rememberWallpaperBitmap(): Bitmap? {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) { loadSystemWallpaper(context) }
     }
-    val brush = ShaderBrush(shader)
+    return bitmap
+}
 
-    val patternLayer = obtainGraphicsLayer().apply {
-        compositingStrategy = CompositingStrategy.Offscreen
-        record { drawRect(brush) }
+private fun loadSystemWallpaper(context: android.content.Context): Bitmap? {
+    return runCatching {
+        val manager = WallpaperManager.getInstance(context)
+        val file = manager.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
+        if (file != null) {
+            file.use { pfd ->
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor)
+            }
+        } else {
+            manager.drawable?.let { drawableToBitmap(it) }
+        }
+    }.getOrNull()
+}
+
+private fun drawableToBitmap(drawable: Drawable): Bitmap {
+    val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1080
+    val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1920
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bitmap
+}
+
+@Composable
+private fun DetailRow(
+    leftLabel: String,
+    leftValue: String,
+    rightLabel: String,
+    rightValue: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        DetailItem(
+            label = leftLabel,
+            value = leftValue,
+            modifier = Modifier.weight(1f),
+        )
+        DetailItem(
+            label = rightLabel,
+            value = rightValue,
+            modifier = Modifier.weight(1f),
+        )
     }
+}
 
-    onDrawBehind {
-        drawLayer(patternLayer)
+@Composable
+private fun DetailItem(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -343,10 +411,14 @@ private fun InfoColumn(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.Normal,
             ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
